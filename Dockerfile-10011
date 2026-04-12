@@ -1,0 +1,33 @@
+FROM maven:3.8-openjdk-8 AS backend-build-10011
+WORKDIR /app-10011
+COPY backend/pom.xml .
+RUN mvn dependency:go-offline -B
+COPY backend/src ./src
+RUN mvn clean package -DskipTests
+
+FROM node:18-alpine AS frontend-build-10011
+WORKDIR /app-10011
+COPY frontend/package*.json ./
+COPY frontend .
+RUN rm -rf node_modules && npm install
+RUN npm run build
+
+FROM openjdk:8-jdk-alpine AS runtime-10011
+WORKDIR /app-10011
+
+RUN apk add --no-cache nginx
+
+COPY --from=backend-build-10011 /app-10011/target/*.jar /app-10011/backend-10011.jar
+COPY --from=frontend-build-10011 /app-10011/dist /usr/share/nginx/html-10011
+COPY nginx-10011.conf /etc/nginx/conf.d/default.conf
+
+RUN mkdir -p /data-10011 /run/nginx && \
+    echo '#!/bin/sh' > /app-10011/start-10011.sh && \
+    echo 'nginx -g "daemon off;" &' >> /app-10011/start-10011.sh && \
+    echo 'sleep 3' >> /app-10011/start-10011.sh && \
+    echo 'java -jar -Dserver.port=10011 -Ddata.dir=/data-10011 /app-10011/backend-10011.jar' >> /app-10011/start-10011.sh && \
+    chmod +x /app-10011/start-10011.sh
+
+EXPOSE 80 10011
+
+CMD ["/app-10011/start-10011.sh"]
